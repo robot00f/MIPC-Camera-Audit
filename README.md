@@ -30,6 +30,8 @@ no hardware flash access. All work was performed **over the network** — see
 | V7 | Unverified `dev_init.sh` persistence: `/mnt/mtd/flag_debug_dev_init_no_verify` makes `rc.devup` execute the flashed script as-is | `v5.3.3.x` |
 | V8 | Firmware package signature (RSA-2048) — public key embedded, private key held by vendor | all tested |
 | V9 | **NAT exfiltration channel**: busybox `wget` has no TLS, but plain-HTTP `ntfy.sh` is reachable → usable on devices whose only exposed port is HTTP | `v5.4.1.x` |
+| V10 | Cloud gateway `cmipcgw_get_req` answers **without authentication** and discloses server assignment, relay/HTTPS and debug endpoints plus feature flags for any username/SN | cloud |
+| V11 | `ccms_crc_seed_get_req` is an **unauthenticated 8-bit CRC oracle** over per-device `server_pass` state (arbitrary SN, brute-forceable in ≤256 requests, no rate limit observed) | cloud |
 
 ### Patch status
 
@@ -58,6 +60,7 @@ README.md
 docs/
   RE_MIPC.md          Protocol, crypto, vulnerability analysis and function map (v5.3.3)
   V54_NOTES.md        v5.4.1 (fh885x) research: auth bypass, package layout, NAT exfil
+  CLOUD_NOTES.md      MIPC cloud protocol: gateway leak, CRC oracle, account/nid crypto, vbox
   UART_PADS.md        Case study: destroyed UART pads → network-only rooting
   DUMP_MANIFEST.md    Integrity manifest of the v5.3.3 flash dump
 tools/                Python PoCs and analysis scripts
