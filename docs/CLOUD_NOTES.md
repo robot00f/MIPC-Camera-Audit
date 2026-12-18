@@ -90,8 +90,15 @@ payload = tag(0x40 + len(seq_be)) | seq_be
         | tag(0x60 + len(sid_be)) | sid_be (big-endian integer bytes)
         | tag(0x80 + 1) | 0x02          (only in login/lid nids, field value 2)
         | len(share_key) | share_key_ascii
-nid = base64_mining(0x30 || md5(payload) || payload)
+nid = base64_mining(0x30 || md5(payload) || payload_without_share_key)
 ```
+
+The last line is a **native quirk** (not a typo): `nid_encode` computes the MD5 over
+the whole payload including `len|share_key`, but passes a length to `basex_encode` that
+still ends before the share key. The encoded tail therefore contains only the
+`seq`/`sid`/`d` fields while the MD5 covers the share key too. This was confirmed by
+emulating `nid_encode` with Unicorn: the emulator output matches
+`tools/mipc.py::make_nid` byte for byte.
 
 Details recovered from the decompilation:
 
@@ -109,6 +116,30 @@ A Python implementation lives in `tools/mipc.py` (`make_nid`). The base64 alphab
 the source of earlier `nid.invalid` responses: `+`/`/` map to `_`/`.` in the native
 encoder, not to `.`/`-`.
 
+## End-to-end test with a disposable account
+
+With a freshly registered plain-username account (no e-mail verification) the whole
+chain works:
+
+| Step | Result |
+|---|---|
+| `cacs_dh_req` | `result:""`, fresh `key_b2a` / `lid` |
+| `cacs_login_req` with the native-format `nid` | `result:""`, `sid` and `seq` issued |
+| `cacs_profile_get_req` with a session `nid` (seq+1, `d=0`) | `result:""` → authenticated |
+| `ccms_vbox_query_req` (`flag` 1/2/4, any `vbox_sn`) | `user.err` |
+| `csmc_get_vbox_info_req` | `trans.fail`, empty `vbox_info` |
+| `cms_cloud_replay` with `node_id=0` | `node_id.err` |
+| `cms_cloud_replay` with `node_id>0` | `create.err` |
+
+`ccms_vbox_query_req` flags used by the app: `1` device list, `2` segments for a day
+(`start_time` .. `start_time + 86400000`), `4` days with recordings
+(`start_time` = now − 30 days, `end_time` = 0).
+
+`user.err` is returned for a valid session whose account has **no cloud-storage
+provisioning** (no `vbox` user/subscription). The session itself is accepted; the
+vbox backend simply has no record for that user. Reaching a real recording requires an
+account with an active cloud-storage subscription and a bound `vbox_sn`.
+
 ## Cloud storage (`vbox`) observations
 
 - `ccms_vbox_query_req` without a valid session → `nid.err`.
@@ -122,14 +153,20 @@ encoder, not to `.`/`-`.
   disposable account with no `vbox_sn`) yields `unfound.cms`; recorded-playback queries
   require an active `vbox_sn`.
 
+## Availability note
+
+During the testing the `cacs_dh_req` handler on **every** discovered signal farm stopped
+answering for a while: TCP connects in ~0.2 s, the HTTP request is accepted, but the
+response never arrives, while `ccm_info_get`, `cacs_reg_req` and `cacs_login_req` on the
+same hosts keep replying in ~0.4 s. The handler recovered on its own later, so this looks
+like a temporary server-side hang/throttle of the DH/session-creation path rather than a
+network block or a ban of the source IP (all farms, including never-probed ones, behaved
+identically).
+
 ## Limitations
 
-- During the final test round the `cacs_dh_req` handler on every discovered signal farm
-  stopped answering (timeout on HTTP and HTTPS, while other message types on the same
-  hosts still replied). Fresh DH sessions could therefore not be created and the
-  corrected `nid` could not be validated end-to-end in that window.
-- No `vbox`-enabled device was available, so a real recording could not be fetched;
-  only protocol-level behaviour of `ccms_vbox_query_req` and `cms_cloud_replay` was
-  observed.
-- `data` for `cacs_profile_get_req` and other authenticated calls requires a live
-  session `nid`; the test account has no cloud-storage binding.
+- No `vbox`-enabled device or subscription was available, so a real recording could not
+  be fetched; only protocol-level behaviour of `ccms_vbox_query_req` and
+  `cms_cloud_replay` could be observed.
+- The test account has no cloud-storage provisioning, so the vbox backend answers
+  `user.err` even though the session is valid.
