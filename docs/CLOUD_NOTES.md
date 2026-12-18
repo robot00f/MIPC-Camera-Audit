@@ -140,6 +140,21 @@ provisioning** (no `vbox` user/subscription). The session itself is accepted; th
 vbox backend simply has no record for that user. Reaching a real recording requires an
 account with an active cloud-storage subscription and a bound `vbox_sn`.
 
+## Provisioning endpoint (`cmall`)
+
+Cloud-storage provisioning is **not** handled by the signal server. In the APK,
+`cmall_apply_cloud_stor_req` is sent to a separate mall host:
+
+```
+http://js11.mipcm.com:10080/cmall/cmall_apply_cloud_stor_req.js
+payload: { nid, user, flag, pass }
+```
+
+The host resolves but did not accept TCP connections on any probed port (80/443/8080/
+10080/12180) from the test network, so the provisioning/trial path could not be
+characterised. Requesting this handler against the signal server returns HTTP 404,
+which confirms it is served by the mall backend only.
+
 ## Cloud storage (`vbox`) observations
 
 - `ccms_vbox_query_req` without a valid session → `nid.err`.
